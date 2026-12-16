@@ -1,0 +1,5 @@
+.vscode
+/docs
+/website/be/node_modules
+/website/be/vendor
+/website/be/.env
