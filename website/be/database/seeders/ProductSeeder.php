@@ -17,7 +17,7 @@ class ProductSeeder extends Seeder
         ]);
 
         Product::firstOrCreate([
-            'sku' => 'DEMO-002'
+            'sku' => 'DEMO-002',
         ]);
     }
 }

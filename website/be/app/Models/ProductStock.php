@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ProductStock extends Model
 {
-    /** @use HasFactory<\Database\Factories\ProductStockFactory> */
+    /** @use HasFactory<ProductStockFactory> */
     use HasFactory;
 
     protected $fillable = [
@@ -27,7 +27,8 @@ class ProductStock extends Model
         ];
     }
 
-    public function product() : BelongsTo {
+    public function product(): BelongsTo
+    {
         return $this->belongsTo(Product::class);
     }
 }

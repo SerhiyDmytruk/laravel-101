@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Jobs\ProcessStockLineJob;
+use App\Models\Product;
 use DateTimeImmutable;
 use Illuminate\Console\Command;
-use Throwable;
 use Illuminate\Support\Facades\Log;
-use App\Models\Product;
-use App\Jobs\ProcessStockLineJob;
+use Throwable;
 
 class ImportStockCommand extends Command
 {
@@ -32,11 +32,12 @@ class ImportStockCommand extends Command
      */
     public function handle()
     {
-            
+
         $path = $this->argument('file');
 
         if (! is_file($path) || ! is_readable($path)) {
             $this->error("Файл не знайдено або недоступний: $path");
+
             return Command::FAILURE;
         }
 
@@ -45,8 +46,9 @@ class ImportStockCommand extends Command
         try {
             $header = fgetcsv($file, 0, ',', '"', '');
 
-            if($header === false) {
+            if ($header === false) {
                 $this->error("Файл не знайдено або недоступний: $path");
+
                 return Command::FAILURE;
             }
 
@@ -54,9 +56,10 @@ class ImportStockCommand extends Command
 
             $expected = ['sku', 'qty', 'updated_at'];
 
-            if($header !== $expected) {
-                $this->error('Очікую заголовок: ' . implode(',', $expected)
-                . ', отримав: ' . implode(',', $header));
+            if ($header !== $expected) {
+                $this->error('Очікую заголовок: '.implode(',', $expected)
+                .', отримав: '.implode(',', $header));
+
                 return Command::FAILURE;
             }
 
@@ -64,7 +67,6 @@ class ImportStockCommand extends Command
 
             $errors = [];
             $valid = [];
-
 
             while (($row = fgetcsv($file, 0, ',', '"', '')) !== false) {
                 $lineNo++;
@@ -74,59 +76,68 @@ class ImportStockCommand extends Command
                 }
 
                 if (count($row) !== count($expected)) {   // зайва або відсутня кома
-                    $errors[] = ['line' => $lineNo, 'sku' => $row[0] ?? '', 'error' => 'очікую 3 колонки, отримав ' . count($row)];
+                    $errors[] = ['line' => $lineNo, 'sku' => $row[0] ?? '', 'error' => 'очікую 3 колонки, отримав '.count($row)];
+
                     continue;
                 }
 
                 // check SKU
                 if ($row[0] === '') {
                     $errors[] = ['line' => $lineNo, 'sku' => $row[0], 'error' => 'назва sku пуста'];
+
                     continue;
                 }
 
-                if ( strlen($row[0]) > 100) {
+                if (strlen($row[0]) > 100) {
                     $errors[] = ['line' => $lineNo, 'sku' => $row[0], 'error' => 'назва sku перевищує 100 символів'];
+
                     continue;
                 }
 
-                if (!preg_match('/^[A-Z0-9_-]+$/', $row[0])) {
+                if (! preg_match('/^[A-Z0-9_-]+$/', $row[0])) {
                     $errors[] = ['line' => $lineNo, 'sku' => $row[0], 'error' => 'Рядок містить недозволені символи'];
-                    continue; 
-                }
 
-                if (!Product::where('sku', $row[0])->exists()) {
-                    $errors[] = ['line' => $lineNo, 'sku' => $row[0], 'error' => 'невідомий СКУ'];
-                    continue; 
-                }
-
-                 // check QTY 
-                if (!ctype_digit($row[1])) {
-                    $errors[] = ['line' => $lineNo, 'sku' => $row[0], 'error' => 'qty не число'];
                     continue;
                 }
 
-                // check 'updated_at' 
+                // if (! Product::where('sku', $row[0])->exists()) {
+                //     $errors[] = ['line' => $lineNo, 'sku' => $row[0], 'error' => 'невідомий СКУ'];
+
+                //     continue;
+                // }
+
+                // check QTY
+                if (! ctype_digit($row[1])) {
+                    $errors[] = ['line' => $lineNo, 'sku' => $row[0], 'error' => 'qty не число'];
+
+                    continue;
+                }
+
+                // check 'updated_at'
                 $date = $this->validateDate($row[2]);
-                if(!$date) {
+                if (! $date) {
                     $errors[] = ['line' => $lineNo, 'sku' => $row[0], 'error' => 'не правильна дата'];
+
                     continue;
                 }
 
                 $valid[] = [
-                    'line'       => $lineNo,
-                    'sku'        => $row[0],
-                    'qty'        => (int) $row[1],
+                    'line' => $lineNo,
+                    'sku' => $row[0],
+                    'qty' => (int) $row[1],
                     'updated_at' => $date,
                 ];
             }
 
-            if(count($errors)) {
+            if (count($errors)) {
                 $this->table(['line', 'sku', 'error'], $errors);
+
                 return Command::FAILURE;
             }
 
-           if ($this->option('dry-run')) {
-                $this->info('Dry-run: файл валідний, рядків: ' . count($valid) . '. Нічого не відправлено.');
+            if ($this->option('dry-run')) {
+                $this->info('Dry-run: файл валідний, рядків: '.count($valid).'. Нічого не відправлено.');
+
                 return Command::SUCCESS;
             }
 
@@ -134,15 +145,15 @@ class ImportStockCommand extends Command
                 ProcessStockLineJob::dispatch($line)->onQueue('stock');
             }
 
-            $this->info('Поставлено в чергу джоб: ' . count($valid));
+            $this->info('Поставлено в чергу джоб: '.count($valid));
 
             return Command::SUCCESS;
 
-        } catch(Throwable $e) {
+        } catch (Throwable $e) {
             Log::error($e->getMessage(), ['exception' => $e]);
             $this->error($e->getMessage());
 
-            return  Command::FAILURE;
+            return Command::FAILURE;
         } finally {
             fclose($file);                  // закрити потік, навіть якщо сталася помилка
         }
@@ -152,12 +163,12 @@ class ImportStockCommand extends Command
 
     public function validateDate(mixed $value): ?DateTimeImmutable
     {
-    if (!is_string($value) || !preg_match(self::PATTERN, $value, $matches)) {
+        if (! is_string($value) || ! preg_match(self::PATTERN, $value, $matches)) {
             return null;
         }
 
         // Перевірка існування календарної дати (відсікає 2026-02-30 тощо)
-        if (!checkdate((int) $matches[2], (int) $matches[3], (int) $matches[1])) {
+        if (! checkdate((int) $matches[2], (int) $matches[3], (int) $matches[1])) {
             return null;
         }
 
