@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Enums\StockImportOutcomeType;
+use App\Events\StockApplied;
 use App\Models\Product;
 use App\Models\ProductStock;
 use App\Models\StockImportOutcome;
@@ -64,10 +65,12 @@ class ProcessStockLineJob implements ShouldQueue
                     ]
                 );
 
-                StockImportOutcome::create([
+                $outcome = StockImportOutcome::create([
                     'sku' => $sku,
                     'outcome' => StockImportOutcomeType::APPLIED,
                 ]);
+
+                StockApplied::dispatch($sku, $this->row['qty'], $incoming, $outcome->id);
             });
 
         } catch (Throwable $e) {
