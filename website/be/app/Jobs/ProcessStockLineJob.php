@@ -9,7 +9,9 @@ use App\Models\StockImportOutcome;
 use DateTimeZone;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class ProcessStockLineJob implements ShouldQueue
 {
@@ -31,37 +33,57 @@ class ProcessStockLineJob implements ShouldQueue
      */
     public function handle(): void
     {
-        Log::info('stock line', $this->row);
 
         $sku = $this->row['sku'];
         $incoming = $this->row['updated_at']->setTimezone(new DateTimeZone('UTC'));
 
-        $product = Product::firstOrCreate(['sku' => $sku]);
-        $stock = $product->stock;
+        try {
+            DB::transaction(function () use ($sku, $incoming) {
+                $product = Product::firstOrCreate(['sku' => $sku]);
 
-        if ($stock !== null && $incoming <= $stock->im_timestamp) {
-            StockImportOutcome::create([
-                'sku' => $sku,
-                'outcome' => StockImportOutcomeType::NOT_NEWER,
-                'reason' => 'incoming '.$incoming->format('Y-m-d H:i:s.u')
-                            .' <= current '.$stock->im_timestamp->format('Y-m-d H:i:s.u'),
-            ]);
+                Product::whereKey($product->id)->lockForUpdate()->first();
 
-            return;
+                $stock = $product->stock;
+
+                if ($stock !== null && $incoming <= $stock->im_timestamp) {
+                    StockImportOutcome::create([
+                        'sku' => $sku,
+                        'outcome' => StockImportOutcomeType::NOT_NEWER,
+                        'reason' => 'incoming '.$incoming->format('Y-m-d H:i:s.u')
+                                    .' <= current '.$stock->im_timestamp->format('Y-m-d H:i:s.u'),
+                    ]);
+
+                    return;
+                }
+
+                ProductStock::updateOrCreate(
+                    ['product_id' => $product->id],
+                    [
+                        'qty' => $this->row['qty'],
+                        'im_timestamp' => $incoming,
+                    ]
+                );
+
+                StockImportOutcome::create([
+                    'sku' => $sku,
+                    'outcome' => StockImportOutcomeType::APPLIED,
+                ]);
+            });
+
+        } catch (Throwable $e) {
+            try {
+                StockImportOutcome::create([
+                    'sku' => $sku,
+                    'outcome' => StockImportOutcomeType::FAILED,
+                    'reason' => $e->getMessage(),
+                ]);
+            } catch (Throwable $ledgerError) {
+                Log::error('Cannot write FAILED outcome', ['sku' => $sku, 'error' => $ledgerError->getMessage()]);
+            }
+
+            throw $e;
         }
 
-        ProductStock::updateOrCreate(
-            ['product_id' => $product->id],
-            [
-                'qty' => $this->row['qty'],
-                'im_timestamp' => $incoming,
-            ]
-        );
-
-        StockImportOutcome::create([
-            'sku' => $sku,
-            'outcome' => StockImportOutcomeType::APPLIED,
-        ]);
     }
 
     public function tags(): array
